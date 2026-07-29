@@ -1,0 +1,8 @@
+%note vote to missing also displayed
+./imessage-send-poll-custom <bluebubbles_dir> "mailto:<participants[0]>" --extra-participants "mailto:<participants[1]>,mailto:participant_me"
+O: Poll JSON
+I: {"item":{"orderedPollOptions":[{"text":"Option 1","canBeEdited":false,"optionIdentifier":"4D8481B4-95A9-4788-9A89-BCA5BE4D3E97","creatorHandle":"<participant_me>","attributedText":"Option 1"},{"text":"Option 2","canBeEdited":false,"optionIdentifier":"F26385FA-1256-46FA-A648-09AD768FC1C8","creatorHandle":"<participant_me>","attributedText":"Option 2"},{"text":"Option 3","canBeEdited":false,"optionIdentifier":"AAAAAAAA-1256-46FA-A648-09AD768FC1C8","creatorHandle":"<participant_me>","attributedText":"Option 3"}],"title":"","creatorHandle":"<participant_me>"},"version":1}
+O: Poll JSON
+I: {"item":{"orderedPollOptions":[{"text":"Option 1","canBeEdited":false,"optionIdentifier":"4D8481B4-95A9-4788-9A89-BCA5BE4D3E97","creatorHandle":"<participant_me>","attributedText":"Option 1"},{"text":"Option 2","canBeEdited":false,"optionIdentifier":"F26385FA-1256-46FA-A648-09AD768FC1C8","creatorHandle":"<participant_me>","attributedText":"Option 2"}],"title":"","creatorHandle":"<participant_me>"},"version":1}
+O: Poll JSON
+I: 

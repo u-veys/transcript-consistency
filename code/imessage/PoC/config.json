@@ -1,0 +1,8 @@
+{
+  "bluebubbles_dir": "/absolute/path/to/bluebubbles-or-rustpush-data",
+  "participant_me": "mailto:your-address@example.com",
+  "participants": [
+    "mailto:participant-a@example.com",
+    "mailto:participant-b@example.com"
+  ]
+}

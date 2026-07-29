@@ -1,0 +1,19 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'libsignal'
+
+include 'client', 'server', 'backup-tool'
+
+if (System.getProperty('skipAndroid') != null) {
+    return
+}
+
+if (!hasProperty('skipAndroid')) {
+    include ':android', ':android:benchmarks', ':android:packaging-test'
+}

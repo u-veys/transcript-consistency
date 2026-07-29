@@ -1,0 +1,72 @@
+set positional-arguments
+
+SIGNAL_HTTPS_PROXY_DEFAULT_HOST := env('SIGNAL_HTTPS_PROXY_DEFAULT_HOST', 'localhost:8080')
+SIGNAL_HTTPS_PROXY := env('SIGNAL_HTTPS_PROXY', 'http://' + SIGNAL_HTTPS_PROXY_DEFAULT_HOST)
+SIGNAL_CA := env('SIGNAL_CA', `openssl x509 -inform der -outform pem -in submodules/libsignal/rust/net/res/proxy.cer 2>&1 || echo`)
+
+default:
+    just -l
+
+[working-directory: 'reproducible-builds']
+build-appimage:
+    BUILD_TARGETS=appimage ./build.sh public
+
+run: install-deps generate-assets
+    pnpm start
+
+@run-with-proxy:
+    SIGNAL_HTTPS_PROXY='{{SIGNAL_HTTPS_PROXY}}' SIGNAL_CA='{{SIGNAL_CA}}' just run
+
+run-all: install-deps generate-assets
+    tmux new-session -d -s signal-desktop 'pnpm start ; echo "Press Enter to exit..."; read ; tmux kill-session -t signal-desktop'
+    tmux set-option -t signal-desktop remain-on-exit on
+    tmux split-window -h 'pnpm run dev:transpile'
+    tmux split-window -h 'pnpm run dev:styles'
+    tmux attach-session -t signal-desktop
+
+@run-all-with-proxy:
+    SIGNAL_HTTPS_PROXY='{{SIGNAL_HTTPS_PROXY}}' SIGNAL_CA='{{SIGNAL_CA}}' just run-all
+
+start:
+    pnpm start
+
+@start-with-proxy:
+    SIGNAL_HTTPS_PROXY='{{SIGNAL_HTTPS_PROXY}}' SIGNAL_CA='{{SIGNAL_CA}}' just start
+
+start-appimage:
+    "release/Signal-$(node -p "require('./package').version").AppImage"
+
+@start-appimage-with-proxy:
+    SIGNAL_HTTPS_PROXY='{{SIGNAL_HTTPS_PROXY}}' SIGNAL_CA='{{SIGNAL_CA}}' just start-appimage
+
+install-deps: build-libsignal-client
+    pnpm install --save
+
+build-libsignal-client: update-node-bridge install-libsignal-client-deps compile-libsignal-client
+
+[working-directory: 'submodules/libsignal']
+update-node-bridge:
+    rust/bridge/node/bin/gen_ts_decl.py
+
+[working-directory: 'submodules/libsignal/node']
+compile-libsignal-client:
+    npm run build -- --copy-to-prebuilds && npm run tsc
+
+[working-directory: 'submodules/libsignal/node']
+install-libsignal-client-deps:
+    npm install --save
+
+generate-assets:
+    pnpm run generate
+
+[working-directory: 'submodules/libsignal']
+@install-proxy-cert url:
+    just install-proxy-cert "$1"
+
+[working-directory: 'submodules/libsignal']
+@show-signal-cert:
+    just show-signal-cert
+
+[working-directory: 'submodules/libsignal']
+@show-proxy-cert:
+    just show-proxy-cert

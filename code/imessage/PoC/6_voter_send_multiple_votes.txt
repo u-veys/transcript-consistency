@@ -1,0 +1,12 @@
+% video voter send multiple votes
+./imessage-send-poll <bluebubbles_dir>  "mailto:<participants[0]>" "mailto:<participant_me>" "name" "option new 1" "option new 2" --extra-participants "mailto:<participants[1]>,mailto:<participant_me>"
+O: poll_guid: <poll_guid> \n poll_session_id: <poll_session_id> \n poll_option_ids: <poll_option_ids[n]>
+./imessage-send-poll-vote-custom  <bluebubbles_dir>  "mailto:<participants[0]>" <poll_message_guid> <poll_session_id> --extra-participants "mailto:<participants[1]>,mailto:<participant_me>"
+O: Poll vote JSON
+I: {"version":1,"item":{"votes":[{"voteOptionIdentifier":<poll_option_ids[1]>,"participantHandle":<participant_me>},{"voteOptionIdentifier":<poll_option_ids[1]>,"participantHandle":<participants[1]>}]}}
+O: Poll vote JSON
+I: {"version":1,"item":{"votes":[{"voteOptionIdentifier":<poll_option_ids[1]>,"participantHandle":<participant_me>},{"voteOptionIdentifier":<poll_option_ids[1]>,"participantHandle":<participants[0]>}]}}
+O: Poll vote JSON
+I: 
+
+

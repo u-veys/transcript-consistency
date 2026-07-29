@@ -1,0 +1,12 @@
+./imessage-send-group-personalized  <bluebubbles_dir> 
+O: Use this group?
+I: y
+O: Enter your own handle to ensure you're included
+I: 
+O: Message for
+I: Hey everyone, our external client has requested an emergency meeting tomorrow at 1 PM. Please make sure to be at the office on time!
+O: Message for
+I: Hey everyone, our external client has requested an emergency meeting tomorrow at 3 PM. Please make sure to be at the office on time!
+O: Message for
+I: 
+
