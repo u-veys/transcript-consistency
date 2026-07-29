@@ -28,13 +28,8 @@ End-to-end encrypted (E2EE) messaging apps are widely praised for their security
                   David Schmidt and
                   Aljosha Judmayer},
   title        = {{Send and Pretend: Exploiting Transcript Consistency Issues in End-to-End Encrypted Group Chats}},
-  booktitle    = {{
-                   }},
-  publisher    = {},
-  year         = {2026},
-  url          = {https://github.com/sbaresearch/transcript-consistency},
-  doi          = {},
-  timestamp    = {},
+  booktitle    = {Proceedings of the 35th USENIX Security Symposium (USENIX Security)},
+  year         = {2026}
 }
 ```
 
