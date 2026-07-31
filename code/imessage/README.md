@@ -32,17 +32,16 @@ with:
 brew install protobuf
 ```
 
-The message-sending binaries expect a BlueBubbles/Rustpush data directory as
-their first argument. In the code this is named `<bluebubbles_dir>` and must
-contain at least:
+The binaries require an **OpenBubbles data directory** as their first argument.
 
-- `hw_info.plist`
-- `id.plist`
-- `id_cache.plist`, which may be created or updated by the tools.
+To obtain one:
 
-To obtain such a directory, set up the official BlueBubbles app or Linux client
-and copy the directory. Note that BlueBubbles requires hardware information from
-a Mac to log in.
+1. Install and configure the official OpenBubbles app or Linux client. OpenBubbles v1.15.0+205 is available from the [GitHub release page](https://github.com/OpenBubbles/openbubbles-app/releases/tag/v1.15.0%2B205).
+2. Copy the generated BlueBubbles data directory.
+3. Pass the path to that directory as the first argument when running a message-sending binary.
+> **Note:** OpenBubbles requires hardware information from a Mac to authenticate.
+
+
 
 ## Build
 
