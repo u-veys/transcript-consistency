@@ -7,7 +7,9 @@
 mod common;
 
 use chrono::{DateTime, Utc};
-use common::{login, send_group_message, send_ipc_request, IpcRequest, DEFAULT_IPC_SOCKET};
+use common::{
+    login, normalize_handle, send_group_message, send_ipc_request, IpcRequest, DEFAULT_IPC_SOCKET,
+};
 use std::cmp::Reverse;
 use std::env;
 use std::fs;
@@ -58,7 +60,12 @@ fn prompt(prompt_text: &str) -> io::Result<String> {
     print!("{prompt_text}");
     io::stdout().flush()?;
     let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
+    if io::stdin().read_line(&mut input)? == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "standard input closed",
+        ));
+    }
     Ok(input.trim().to_string())
 }
 
@@ -136,6 +143,7 @@ fn collect_group_participants(existing: &[String]) -> io::Result<Vec<String>> {
         if entry.is_empty() {
             break;
         }
+        let entry = normalize_handle(&entry);
         if participants.contains(&entry) {
             println!("Handle already added.");
             continue;
@@ -294,7 +302,11 @@ async fn main() {
     };
 
     if let Some(entry) = selected_group {
-        group_participants = entry.participants;
+        group_participants = entry
+            .participants
+            .iter()
+            .map(|participant| normalize_handle(participant))
+            .collect();
         group_uuid = entry.uuid;
     }
 

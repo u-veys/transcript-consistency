@@ -7,7 +7,10 @@
 mod common;
 
 use chrono::{DateTime, Utc};
-use common::{login, send_group_custom_message, send_ipc_request, IpcRequest, DEFAULT_IPC_SOCKET};
+use common::{
+    login, normalize_handle, preferred_sender_handle, send_group_custom_message,
+    send_ipc_request, IpcRequest, DEFAULT_IPC_SOCKET,
+};
 use std::cmp::Reverse;
 use std::env;
 use std::fs;
@@ -58,7 +61,12 @@ fn prompt(prompt_text: &str) -> io::Result<String> {
     print!("{prompt_text}");
     io::stdout().flush()?;
     let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
+    if io::stdin().read_line(&mut input)? == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "standard input closed",
+        ));
+    }
     Ok(input.trim().to_string())
 }
 
@@ -136,6 +144,7 @@ fn collect_group_participants(existing: &[String]) -> io::Result<Vec<String>> {
         if entry.is_empty() {
             break;
         }
+        let entry = normalize_handle(&entry);
         if participants.contains(&entry) {
             println!("Handle already added.");
             continue;
@@ -150,8 +159,9 @@ fn collect_group_participants(existing: &[String]) -> io::Result<Vec<String>> {
 }
 
 fn ensure_self_handle(participants: &mut Vec<String>, handle: &str) {
-    if !participants.contains(&handle.to_string()) {
-        participants.push(handle.to_string());
+    let handle = normalize_handle(handle);
+    if !participants.contains(&handle) {
+        participants.push(handle);
     }
 }
 
@@ -197,7 +207,7 @@ fn record_history(
 
 fn print_usage(exe: &str) {
     eprintln!(
-        "Usage: {exe} <bluebubbles_dir> [--ipc-socket <path>] [--no-ipc] [--group-uuid <uuid>] [--after-guid <uuid>]
+        "Usage: {exe} <bluebubbles_dir> [--participants <handle1,handle2,...>] [--ipc-socket <path>] [--no-ipc] [--group-uuid <uuid>] [--after-guid <uuid>]
 
 Send a group message with per-participant text prompts. Defaults to using IPC at
 {DEFAULT_IPC_SOCKET}; use --ipc-socket to override or --no-ipc to send directly."
@@ -221,10 +231,30 @@ async fn main() {
     let mut ipc_socket: Option<String> = Some(DEFAULT_IPC_SOCKET.to_string());
     let mut forced_group_uuid: Option<String> = None;
     let mut forced_after_guid: Option<String> = None;
+    let mut forced_participants: Option<Vec<String>> = None;
 
     let mut idx = 2;
     while idx < args.len() {
         match args[idx].as_str() {
+            "--participants" => {
+                if idx + 1 >= args.len() {
+                    eprintln!("--participants requires a comma-separated handle list");
+                    print_usage(&args[0]);
+                    return;
+                }
+                let mut participants = Vec::new();
+                for handle in args[idx + 1]
+                    .split(',')
+                    .map(normalize_handle)
+                    .filter(|handle| !handle.is_empty())
+                {
+                    if !participants.contains(&handle) {
+                        participants.push(handle);
+                    }
+                }
+                forced_participants = Some(participants);
+                idx += 1;
+            }
             "--ipc-socket" => {
                 if idx + 1 >= args.len() {
                     eprintln!("--ipc-socket requires a path");
@@ -286,18 +316,26 @@ async fn main() {
     let mut group_participants = Vec::new();
     let mut group_uuid: Option<String> = None;
 
-    let selected_group = match suggest_group(&history) {
-        Ok(Some(entry)) => Some(entry),
-        Ok(None) => None,
-        Err(err) => {
-            eprintln!("Failed to load suggestions: {err}");
-            None
-        }
-    };
+    if let Some(participants) = forced_participants {
+        group_participants = participants;
+    } else {
+        let selected_group = match suggest_group(&history) {
+            Ok(Some(entry)) => Some(entry),
+            Ok(None) => None,
+            Err(err) => {
+                eprintln!("Failed to load suggestions: {err}");
+                None
+            }
+        };
 
-    if let Some(entry) = selected_group {
-        group_participants = entry.participants;
-        group_uuid = entry.uuid;
+        if let Some(entry) = selected_group {
+            group_participants = entry
+                .participants
+                .iter()
+                .map(|participant| normalize_handle(participant))
+                .collect();
+            group_uuid = entry.uuid;
+        }
     }
 
     if group_participants.is_empty() {
@@ -321,7 +359,7 @@ async fn main() {
     if ipc_socket.is_none() {
         let logged_in = login(bluebubble_dir).await;
         let handles = logged_in.identity.get_handles().await;
-        if let Some(sender_handle) = handles.first() {
+        if let Some(sender_handle) = preferred_sender_handle(&handles) {
             ensure_self_handle(&mut group_participants, sender_handle);
         }
         client = Some(logged_in);

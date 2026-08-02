@@ -582,9 +582,15 @@ impl IdentityResource {
             services,
         });
 
+        let disable_rereg = std::env::var_os("RUSTPUSH_DISABLE_REREG").is_some();
         let task_resource = resource.clone();
         let cancel = tokio::spawn(async move {
-            if !needs_refresh {
+            if disable_rereg {
+                warn!(
+                    "RUSTPUSH_DISABLE_REREG is set; using loaded IDS registrations without re-registering"
+                );
+                std::future::pending::<()>().await;
+            } else if !needs_refresh {
                 task_resource.schedule_rereg().await
             }
             // return indicates reregister
@@ -978,10 +984,16 @@ impl IdentityResource {
                 Ok(results) => results,
                 Err(err) => {
                     if let PushError::LookupFailed(6005) = err {
-                        warn!("IDS returned 6005; attempting to re-register");
-                        drop(users);
-                        drop(id_lock);
-                        self.manager().await.refresh().await?;
+                        if std::env::var_os("RUSTPUSH_DISABLE_REREG").is_some() {
+                            warn!(
+                                "IDS returned 6005; automatic re-registration is disabled"
+                            );
+                        } else {
+                            warn!("IDS returned 6005; attempting to re-register");
+                            drop(users);
+                            drop(id_lock);
+                            self.manager().await.refresh().await?;
+                        }
                     }
                     return Err(err);
                 }

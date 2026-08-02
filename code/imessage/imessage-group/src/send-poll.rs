@@ -7,7 +7,8 @@
 mod common;
 
 use common::{
-    login, parse_participants, send_ipc_request, send_poll_message, IpcRequest, DEFAULT_IPC_SOCKET,
+    login, normalize_handle, parse_participants, send_ipc_request, send_poll_message, IpcRequest,
+    DEFAULT_IPC_SOCKET,
 };
 use log::error;
 use rustpush::util::decode_hex;
@@ -59,7 +60,7 @@ async fn main() {
 
     let bluebubbles_dir = &args[1];
     let target_handle = &args[2];
-    let creator_handle = &args[3];
+    let creator_handle = normalize_handle(&args[3]);
     let title = &args[4];
 
     let mut ipc_socket: Option<String> = Some(DEFAULT_IPC_SOCKET.to_string());
@@ -127,7 +128,7 @@ async fn main() {
             Path::new(&socket),
             &IpcRequest::SendPoll {
                 target: target_handle.to_string(),
-                creator_handle: creator_handle.to_string(),
+                creator_handle: creator_handle.clone(),
                 title: title.to_string(),
                 options,
                 push_token: push_token_hex.clone(),
@@ -180,7 +181,7 @@ async fn main() {
     match send_poll_message(
         &client,
         parse_participants(target_handle, extra_participants.as_deref()),
-        creator_handle,
+        &creator_handle,
         title,
         options,
         None,

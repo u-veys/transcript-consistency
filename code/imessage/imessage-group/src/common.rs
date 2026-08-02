@@ -27,6 +27,7 @@ use rustpush::{
 use rustpush::imessage::messages::{build_poll_vote_extension, build_poll_vote_extension_from_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{self, Value as JsonValue};
+use std::env;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io;
@@ -40,7 +41,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
+use tokio::time::{timeout, Instant};
 
 fn log_measurement(msg: &str) {
     info!("{msg}");
@@ -92,6 +93,22 @@ pub async fn login(bluebubble_dir: &str) -> IMClient {
 
     let services = &[&MADRID_SERVICE, &MULTIPLEX_SERVICE];
 
+    // This artifact is built against the local open-absinthe compatibility
+    // crate, which can deserialize exported hardware data but cannot generate
+    // new Apple validation data. An automatic registration refresh would
+    // therefore mark the shared Identity resource failed and block otherwise
+    // valid IDS key lookups on cache misses. Keep using the registrations
+    // exported in id.plist unless a deployment with a functional Absinthe
+    // implementation explicitly opts into refreshes.
+    if env::var_os("RUSTPUSH_ENABLE_REREG").is_none()
+        && env::var_os("RUSTPUSH_DISABLE_REREG").is_none()
+    {
+        env::set_var("RUSTPUSH_DISABLE_REREG", "1");
+        log::warn!(
+            "Automatic IDS re-registration is disabled; using registrations from id.plist"
+        );
+    }
+
     IMClient::new(
         connection.clone(),
         users,
@@ -106,6 +123,71 @@ pub async fn login(bluebubble_dir: &str) -> IMClient {
 
 /// Convert a primary target plus a comma-separated extra list into a stable,
 /// duplicate-free participant list.
+pub fn normalize_handle(input: &str) -> String {
+    let input = input.trim();
+    if let Some((scheme, value)) = input.split_once(':') {
+        let value = value.trim();
+        if scheme.eq_ignore_ascii_case("tel") {
+            let phone: String = value
+                .chars()
+                .filter(|ch| ch.is_ascii_digit() || *ch == '+')
+                .collect();
+            return format!("tel:{phone}");
+        }
+        if scheme.eq_ignore_ascii_case("mailto") {
+            // Repair a common PoC configuration typo such as
+            // `mailto:+436...`; a numeric address is a telephone handle.
+            if !value.contains('@')
+                && value.chars().any(|ch| ch.is_ascii_digit())
+                && value.chars().all(|ch| {
+                    ch.is_ascii_digit()
+                        || ch.is_ascii_whitespace()
+                        || matches!(ch, '+' | '-' | '(' | ')' | '.')
+                })
+            {
+                let phone: String = value
+                    .chars()
+                    .filter(|ch| ch.is_ascii_digit() || *ch == '+')
+                    .collect();
+                return format!("tel:{phone}");
+            }
+            return format!("mailto:{value}");
+        }
+    }
+
+    if input.contains('@') {
+        return format!("mailto:{input}");
+    }
+
+    let is_phone = !input.is_empty()
+        && input.chars().any(|ch| ch.is_ascii_digit())
+        && input.chars().all(|ch| {
+            ch.is_ascii_digit()
+                || ch.is_ascii_whitespace()
+                || matches!(ch, '+' | '-' | '(' | ')' | '.')
+        });
+    if is_phone {
+        let phone: String = input
+            .chars()
+            .filter(|ch| ch.is_ascii_digit() || *ch == '+')
+            .collect();
+        return format!("tel:{phone}");
+    }
+
+    input.to_string()
+}
+
+/// Prefer the email identity for IDS queries when an export contains both an
+/// email address and a telephone number. Apple may advertise the telephone
+/// handle first even though fresh lookups work through the email self URI.
+/// Telephone handles remain valid message recipients.
+pub fn preferred_sender_handle(handles: &[String]) -> Option<&String> {
+    handles
+        .iter()
+        .find(|handle| handle.starts_with("mailto:"))
+        .or_else(|| handles.first())
+}
+
 pub fn parse_participants(base: &str, extras: Option<&str>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut participants = Vec::new();
@@ -117,7 +199,7 @@ pub fn parse_participants(base: &str, extras: Option<&str>) -> Vec<String> {
             }
         };
 
-    push_unique(base.to_string(), &mut seen, &mut participants);
+    push_unique(normalize_handle(base), &mut seen, &mut participants);
 
     if let Some(extra_list) = extras {
         for handle in extra_list
@@ -125,7 +207,7 @@ pub fn parse_participants(base: &str, extras: Option<&str>) -> Vec<String> {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
         {
-            push_unique(handle.to_string(), &mut seen, &mut participants);
+            push_unique(normalize_handle(handle), &mut seen, &mut participants);
         }
     }
 
@@ -406,6 +488,7 @@ pub async fn listen_for_messages_for(client: &IMClient, duration: Duration) {
 }
 
 pub const DEFAULT_IPC_SOCKET: &str = "/tmp/rustpush.sock";
+const IPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn communication_partner(message: &MessageInst) -> Option<String> {
     let sender = message.sender.as_deref();
@@ -667,7 +750,7 @@ pub async fn send_typing_indicator(
     send_delivered: bool,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -701,7 +784,7 @@ pub async fn send_text_message_with_logging(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -765,21 +848,16 @@ pub async fn send_group_custom_message(
     after_guid: Option<&str>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
     if !participants.contains(sender_handle) {
         participants.push(sender_handle.clone());
     }
 
-    // For personalized sends, each recipient gets a separate payload addressed
-    // to that recipient's delivery token while the conversation metadata still
-    // describes the whole group.
-    {
-        let mut cache_lock = client.identity.cache.lock().await;
-        cache_lock.remove_participant(sender_handle, target);
-    }
-
+    // Each recipient gets a separate payload addressed to that recipient's
+    // delivery token while conversation metadata still describes the group.
+    // Reuse a current IDS session key; cache_keys performs a lookup when absent.
     client
         .identity
         .cache_keys(
@@ -848,7 +926,7 @@ pub async fn send_group_message(
     }
 
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -893,7 +971,7 @@ pub async fn send_group_message(
 /// entry containing the full set of per-recipient messages.
 pub async fn send_group_summary_message(client: &IMClient, summary_text: &str) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -1000,7 +1078,7 @@ pub async fn send_attachment_message(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -1142,7 +1220,7 @@ pub async fn send_text_message_with_logging_cached(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -1206,7 +1284,7 @@ pub async fn test_message_types(
     message_index: Option<usize>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
     let mut test_messages = vec![
@@ -1374,7 +1452,7 @@ pub async fn send_typing_indicator_with_logging(
     send_delivered: bool,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -1443,7 +1521,7 @@ pub async fn send_reaction_message(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -1548,16 +1626,34 @@ pub async fn spawn_ipc_server(
 /// Send a single JSON request to the long-running IPC listener and wait for its
 /// JSON response.
 pub async fn send_ipc_request(socket_path: &Path, request: &IpcRequest) -> io::Result<IpcResponse> {
-    let mut stream = UnixStream::connect(socket_path).await?;
-    let payload = serde_json::to_vec(request)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    stream.write_all(&payload).await?;
-    stream.shutdown().await?;
+    timeout(IPC_REQUEST_TIMEOUT, async {
+        let mut stream = UnixStream::connect(socket_path).await?;
+        let payload = serde_json::to_vec(request)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        stream.write_all(&payload).await?;
 
-    let mut buf = Vec::new();
-    stream.read_to_end(&mut buf).await?;
+        // The listener reads until EOF before dispatching. Half-closing the
+        // write side is therefore part of the protocol, while keeping the read
+        // side open for its JSON response.
+        stream.shutdown().await?;
 
-    serde_json::from_slice(&buf).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
+        let mut buf = Vec::new();
+        stream.read_to_end(&mut buf).await?;
+
+        serde_json::from_slice(&buf)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
+    })
+    .await
+    .map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!(
+                "IPC request to {} timed out after {} seconds",
+                socket_path.display(),
+                IPC_REQUEST_TIMEOUT.as_secs()
+            ),
+        )
+    })?
 }
 
 async fn handle_ipc_connection(
@@ -2033,7 +2129,7 @@ pub async fn send_poll_message(
         return Err("Poll participants cannot be empty".to_string());
     }
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -2119,7 +2215,7 @@ pub async fn send_poll_custom_message(
     }
 
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
     if !participants.contains(sender_handle) {
@@ -2129,11 +2225,6 @@ pub async fn send_poll_custom_message(
     // Custom poll mode lets each participant receive a different poll JSON
     // while sharing the same visible poll GUID/session across the experiment.
     let delivery_handles = if push_token.is_none() {
-        {
-            let mut cache_lock = client.identity.cache.lock().await;
-            cache_lock.remove_participant(sender_handle, target);
-        }
-
         client
             .identity
             .cache_keys(
@@ -2249,7 +2340,7 @@ pub async fn send_poll_vote_message(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
 
@@ -2337,7 +2428,7 @@ pub async fn send_poll_vote_custom_message(
     push_token: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let handles = client.identity.get_handles().await;
-    let Some(sender_handle) = handles.first() else {
+    let Some(sender_handle) = preferred_sender_handle(&handles) else {
         return Err("No sender handles available".to_string());
     };
     if participants.is_empty() {
@@ -2384,11 +2475,6 @@ pub async fn send_poll_vote_custom_message(
     if let Some(token) = push_token.clone() {
         message_inst.target = Some(vec![MessageTarget::Token(token)]);
     } else {
-        {
-            let mut cache_lock = client.identity.cache.lock().await;
-            cache_lock.remove_participant(sender_handle, target);
-        }
-
         client
             .identity
             .cache_keys(

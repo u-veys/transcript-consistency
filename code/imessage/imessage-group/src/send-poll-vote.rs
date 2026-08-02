@@ -6,7 +6,10 @@
 #[path = "common.rs"]
 mod common;
 
-use common::{login, send_ipc_request, send_poll_vote_message, IpcRequest, DEFAULT_IPC_SOCKET};
+use common::{
+    login, normalize_handle, send_ipc_request, send_poll_vote_message, IpcRequest,
+    DEFAULT_IPC_SOCKET,
+};
 use log::error;
 use rustpush::util::decode_hex;
 use std::env;
@@ -51,10 +54,10 @@ async fn main() {
     }
 
     let bluebubbles_dir = &args[1];
-    let target_handle = &args[2];
+    let target_handle = normalize_handle(&args[2]);
     let poll_message_guid = &args[3];
     let poll_session_id = &args[4];
-    let participant_handle = &args[5];
+    let participant_handle = normalize_handle(&args[5]);
     let option_identifier = &args[6];
 
     let mut ipc_socket: Option<String> = Some(DEFAULT_IPC_SOCKET.to_string());
@@ -120,10 +123,10 @@ async fn main() {
         match send_ipc_request(
             Path::new(&socket),
             &IpcRequest::SendPollVote {
-                target: target_handle.to_string(),
+                target: target_handle.clone(),
                 poll_message_guid: poll_message_guid.to_string(),
                 poll_session_id: poll_session_id.to_string(),
-                participant_handle: participant_handle.to_string(),
+                participant_handle: participant_handle.clone(),
                 option_identifier: option_identifier.to_string(),
                 part_index,
                 push_token: push_token_hex.clone(),
@@ -167,10 +170,10 @@ async fn main() {
 
     match send_poll_vote_message(
         &client,
-        target_handle,
+        &target_handle,
         poll_message_guid,
         poll_session_id,
-        participant_handle,
+        &participant_handle,
         option_identifier,
         part_index,
         None,
