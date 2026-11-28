@@ -144,7 +144,7 @@ func menu(client *whatsmeow.Client) {
 		}
 		excluded := len(removedMembers)
 
-		fmt.Printf("\nStatus: target=%s | mode=%s | devices=%d active, %d excluded | overrides=%d | flip targets=%d\n",
+		fmt.Printf("\nStatus: target=%s | mode=%s | devices=%d active, %d excluded | overrides=%d\n",
 			targetType, attackModeName(currentAttackMode), active, excluded, overrides,
 		)
 		fmt.Println("\n--- Main Menu ---")
