@@ -62,7 +62,7 @@ type deviceCache struct {
 type Client struct {
 	//Custom declarations for exploit development
 	PlaintextModifierCallback func(jid types.JID, original []byte) []byte
-	ByteFlipCallback          func(ciphertext []byte) []byte
+	ByteFlipCallback          func(jid types.JID, ciphertext []byte) []byte
 	DecryptFailBubble         bool
 	ParticipantFilterCallback func(allDevices []types.JID) []types.JID
 

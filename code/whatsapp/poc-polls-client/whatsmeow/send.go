@@ -793,7 +793,7 @@ func (cli *Client) sendGroup(
 	}
 	ciphertext := encrypted.SignedSerialize()
 	if cli.ByteFlipCallback != nil {
-		ciphertext = cli.ByteFlipCallback(ciphertext)
+		ciphertext = cli.ByteFlipCallback(cli.getOwnID(), ciphertext)
 	}
 
 	timings.GroupEncrypt = time.Since(start)
